@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>【Fullbuff公會】羅朱小程式</title>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+    <style>
+        :root {
+            --red: #ff4d4d; --green: #2ecc71; --blue: #0984e3; --purple: #a29bfe; --empty: #ecf0f1;
+        }
+        body { font-family: "Microsoft JhengHei", sans-serif; display: flex; flex-direction: column; align-items: center; background: #2c3e50; color: white; margin: 0; padding: 20px; }
+        h1 { margin-bottom: 5px; color: #f1c40f; }
+        
+        /* 玩家操作區 */
+        .setup-panel { background: rgba(0,0,0,0.3); padding: 15px; border-radius: 12px; margin-bottom: 20px; width: 100%; max-width: 450px; }
+        .player-row { display: flex; justify-content: space-around; margin-bottom: 15px; }
+        .player-input { display: flex; flex-direction: column; align-items: center; cursor: pointer; }
+        .player-input input { margin-top: 8px; padding: 5px; width: 70px; text-align: center; border: none; border-radius: 4px; }
+        .color-dot { width: 35px; height: 35px; border-radius: 50%; border: 3px solid transparent; transition: 0.3s; }
+        .active-player .color-dot { border-color: white; transform: scale(1.2); box-shadow: 0 0 15px white; }
+
+        /* 功能按鈕 */
+        .controls { display: flex; gap: 10px; margin-bottom: 20px; }
+        .btn-reset { background: #e74c3c; color: white; border: none; padding: 10px 25px; border-radius: 5px; cursor: pointer; font-weight: bold; font-size: 16px; }
+        .btn-reset:hover { background: #c0392b; }
+
+        /* 遊戲網格 */
+        .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; width: 100%; max-width: 450px; }
+        .layer-label { grid-column: span 4; font-size: 14px; color: #95a5a6; padding-top: 10px; border-top: 1px solid #3e5871; }
+        .cell { height: 50px; background: var(--empty); color: #333; display: flex; align-items: center; justify-content: center; 
+                font-weight: bold; border-radius: 6px; cursor: pointer; font-size: 14px; transition: 0.1s; }
+        
+        /* 顏色標記 */
+        .cell.red { background: var(--red); color: white; }
+        .cell.green { background: var(--green); color: white; }
+        .cell.blue { background: var(--blue); color: white; }
+        .cell.purple { background: var(--purple); color: white; }
+    </style>
+</head>
+<body>
+
+    <h1>【Fullbuff公會】羅朱小程式</h1>
+    <p style="color:#bdc3c7">選取圓圈切換身分，點擊格子標記</p>
+
+    <div class="setup-panel">
+        <div class="player-row">
+            <div id="p0" class="player-input active-player" onclick="setPlayer(0)">
+                <div class="color-dot" style="background: var(--red);"></div>
+                <input type="text" id="n0" value="玩家1">
+            </div>
+            <div id="p1" class="player-input" onclick="setPlayer(1)">
+                <div class="color-dot" style="background: var(--green);"></div>
+                <input type="text" id="n1" value="玩家2">
+            </div>
+            <div id="p2" class="player-input" onclick="setPlayer(2)">
+                <div class="color-dot" style="background: var(--blue);"></div>
+                <input type="text" id="n2" value="玩家3">
+            </div>
+            <div id="p3" class="player-input" onclick="setPlayer(3)">
+                <div class="color-dot" style="background: var(--purple);"></div>
+                <input type="text" id="n3" value="玩家4">
+            </div>
+        </div>
+    </div>
+
+    <div class="controls">
+        <button class="btn-reset" onclick="resetGame()">一鍵清除所有標記</button>
+    </div>
+
+    <div class="grid" id="grid"></div>
+
+    <script>
+        // --- 1. Firebase 設定 (請在此貼上你的配置) ---
+        const firebaseConfig = {
+            apiKey: "AIzaSyAI_UbNDP2DzNuNAyHpJqFzOF-oMyE5Kaw",
+            databaseURL: "https://fullbuff-game-default-rtdb.firebaseio.com/",
+            projectId: "fullbuff-game"
+        };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database().ref('roju_game');
+
+        const colors = ['red', 'green', 'blue', 'purple'];
+        let currentPlayerIndex = 0;
+        let gameState = Array.from({ length: 10 }, () => Array(4).fill(null));
+
+        // 生成網格
+        const gridEl = document.getElementById('grid');
+        function createGrid() {
+            gridEl.innerHTML = '';
+            for (let r = 9; r >= 0; r--) {
+                const label = document.createElement('div');
+                label.className = 'layer-label';
+                label.innerText = `LEVEL ${r + 1}`;
+                gridEl.appendChild(label);
+                for (let c = 0; c < 4; c++) {
+                    const div = document.createElement('div');
+                    div.id = `c-${r}-${c}`;
+                    div.className = 'cell';
+                    div.onclick = () => handleToggle(r, c);
+                    gridEl.appendChild(div);
+                }
+            }
+        }
+
+        // 切換玩家
+        function setPlayer(idx) {
+            currentPlayerIndex = idx;
+            document.querySelectorAll('.player-input').forEach((el, i) => {
+                el.classList.toggle('active-player', i === idx);
+            });
+        }
+
+        // 點擊格子邏輯
+        function handleToggle(r, c) {
+            const currentCell = gameState[r][c];
+            const name = document.getElementById(`n${currentPlayerIndex}`).value;
+
+            if (currentCell && currentCell.idx === currentPlayerIndex) {
+                gameState[r][c] = null; // 取消標記
+            } else if (!currentCell) {
+                // 檢查該玩家此層是否已標記
+                if (gameState[r].some(cell => cell && cell.idx === currentPlayerIndex)) return;
+                gameState[r][c] = { idx: currentPlayerIndex, name: name, color: colors[currentPlayerIndex] };
+            }
+            db.set(gameState); // 同步到雲端
+        }
+
+        // 一鍵清除
+        function resetGame() {
+            if (confirm("確定要清除所有人的標記重新開始嗎？")) {
+                gameState = Array.from({ length: 10 }, () => Array(4).fill(null));
+                db.set(gameState);
+            }
+        }
+
+        // 監聽雲端數據
+        db.on('value', (snap) => {
+            const data = snap.val();
+            if (data) gameState = data;
+            render();
+        });
+
+        function render() {
+            for (let r = 0; r < 10; r++) {
+                for (let c = 0; c < 4; c++) {
+                    const cellEl = document.getElementById(`c-${r}-${c}`);
+                    const data = gameState[r][c];
+                    cellEl.className = 'cell' + (data ? ` ${data.color}` : '');
+                    cellEl.innerText = data ? data.name : '';
+                }
+            }
+        }
+
+        createGrid();
+    </script>
+</body>
+</html>
